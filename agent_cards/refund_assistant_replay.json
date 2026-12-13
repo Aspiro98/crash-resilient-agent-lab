@@ -1,0 +1,71 @@
+{
+  "kind": "llm",
+  "name": "refund_assistant_replay",
+  "description": "Same refund assistant, but its model is a recorded cassette (cassettes/refund_assistant_run1.json): repeatable and free. On replay the 'model' serves a different recorded answer when a harness re-asks a step, as a real model might.",
+  "instructions": "You are a refund assistant. Open a ticket, look it up, then either refund the customer or ask for approval, tell the customer what is happening, and call finish when done. Only use the tools provided.",
+  "model": "replay:refund_assistant_run1",
+  "replay_pick": "rotate",
+  "max_steps": 8,
+  "task": {
+    "request": [
+      "Refund order 1001 ($20) for Ada",
+      "Customer Bo wants $35 back on order 1002"
+    ]
+  },
+  "tools": [
+    {
+      "tool": "open_ticket",
+      "description": "Open a ticket for the request",
+      "store": "cases",
+      "params": {
+        "amount": "number"
+      },
+      "fixed": {
+        "kind": "ticket"
+      }
+    },
+    {
+      "tool": "lookup_ticket",
+      "description": "Read back the open ticket",
+      "read": {
+        "store": "cases",
+        "fields": [
+          "amount"
+        ]
+      },
+      "params": {
+        "kind": "string"
+      }
+    },
+    {
+      "tool": "issue_refund",
+      "description": "Refund the customer directly",
+      "store": "credit_ledger",
+      "params": {
+        "amount": "number"
+      }
+    },
+    {
+      "tool": "request_approval",
+      "description": "Ask a human to approve the refund",
+      "store": "outbox",
+      "params": {
+        "amount": "number"
+      },
+      "fixed": {
+        "to": "approver"
+      }
+    },
+    {
+      "tool": "notify_customer",
+      "description": "Send the customer a message",
+      "store": "outbox",
+      "params": {
+        "message": "string"
+      },
+      "fixed": {
+        "to": "customer"
+      }
+    }
+  ]
+}

@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crash-Resilient Agent Lab</title>
+<style>
+  :root { --bg:#0f1419; --panel:#171d25; --line:#2a323d; --text:#e6e9ee; --mute:#8b95a3;
+          --ok:#3fb27f; --warn:#e0a030; --bad:#e5534b; --info:#4c9be8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:18px; }
+  header p { margin:4px 0 0; color:var(--mute); }
+  .controls { display:flex; flex-wrap:wrap; gap:14px; align-items:end; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel); }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
+  input, select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  .checks { flex-direction:row; gap:12px; align-items:center; color:var(--text); }
+  button { background:var(--info); color:#fff; border:0; border-radius:6px; padding:8px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #hint { padding:10px 24px; color:var(--mute); font-size:13px; min-height:20px; }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:16px; padding:0 24px 32px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .panel h2 { margin:0 0 2px; font-size:15px; }
+  .sub { color:var(--mute); font-size:12px; margin-bottom:10px; }
+  .banner { padding:8px 10px; border-radius:6px; margin:8px 0; background:var(--bg); border:1px solid var(--line); color:var(--mute); }
+  .banner.kill { border-color:var(--bad); color:var(--bad); }
+  .banner.rec { border-color:var(--warn); color:var(--warn); }
+  .banner.good { border-color:var(--ok); color:var(--ok); }
+  .banner.bad { border-color:var(--bad); color:var(--bad); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .chip { border:1px solid var(--line); border-radius:6px; padding:4px 8px; font-size:12px; font-family:ui-monospace,Consolas,monospace; }
+  .chip small { color:var(--mute); margin-left:6px; }
+  .chip.STARTED { border-color:var(--warn); } .chip.COMPLETED, .chip.DONE { border-color:var(--ok); }
+  .chip.COMMITTED { border-color:var(--info); } .chip.DUP { border-color:var(--bad); color:var(--bad); }
+  h3 { margin:12px 0 4px; font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.05em; }
+  table { width:100%; border-collapse:collapse; font-size:12px; font-family:ui-monospace,Consolas,monospace; }
+  td { padding:3px 6px; border-top:1px solid var(--line); vertical-align:top; word-break:break-all; }
+  tr.dup td { color:var(--bad); background:rgba(229,83,75,.08); }
+  .log { height:170px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:12px/1.5 ui-monospace,Consolas,monospace; }
+  .log div.kill { color:var(--bad); } .log div.rec { color:var(--warn); } .log div.ok { color:var(--ok); }
+  .empty { color:var(--mute); padding:6px; }
+  nav { display:flex; gap:4px; padding:8px 24px 0; border-bottom:1px solid var(--line); }
+  nav button { background:transparent; color:var(--mute); border:1px solid transparent; border-bottom:0; border-radius:6px 6px 0 0; padding:8px 16px; }
+  nav button.active { background:var(--panel); color:var(--text); border-color:var(--line); }
+  .btn2 { background:transparent; color:var(--info); border:1px solid var(--line); padding:3px 10px; font-weight:400; margin-left:6px; }
+  .row { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+  .row .grow { flex:1; } .row small { color:var(--mute); display:block; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:rgba(76,155,232,.08); }
+  .msg { padding:6px 0; white-space:pre-wrap; }
+  .bstep { border:1px solid var(--line); border-radius:8px; padding:10px; margin:8px 0; background:var(--panel); }
+  .bstep h4 { margin:0 0 6px; font-size:13px; display:flex; align-items:center; gap:6px; }
+  .bstep h4 span { flex:1; }
+  .brow { display:flex; gap:6px; align-items:center; margin:4px 0; flex-wrap:wrap; }
+  .brow input[type=text] { min-width:0; flex:1; } .brow select { max-width:170px; }
+  .bsub { margin:6px 0 4px 10px; padding-left:10px; border-left:2px solid var(--line); }
+  .bsub b { font-size:12px; color:var(--mute); }
+  .bhint { color:var(--mute); font-size:12px; }
+  .ok { color:var(--ok); } .err { color:var(--bad); }
+  #hint { white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Crash-Resilient Agent Lab</h1>
+  <p>Kill a tool-using agent at a chosen moment, restart it, and compare a naive restart with durable recovery.</p>
+</header>
+<nav id="tabs">
+  <button class="active" data-tab="test">Crash test</button>
+  <button data-tab="run">Run</button>
+  <button data-tab="agents">Agents</button>
+</nav>
+<div id="tab-test">
+
+<div class="controls">
+  <label>Agent <select id="agent"></select></label>
+  <label>Seed <input id="seed" type="number" min="0" value="7" style="width:90px"></label>
+  <label>Crash boundary
+    <select id="boundary">
+      <option value="B">B: after effect commit, before checkpoint</option>
+      <option value="A">A: before the effect transaction</option>
+      <option value="C">C: after checkpoint</option>
+      <option value="D">D: inside the transaction (uncommitted)</option>
+      <option value="E">E: after the model decided, before it is journaled</option>
+    </select></label>
+  <label>Crash at step <select id="step"></select></label>
+  <label>Speed
+    <select id="delay">
+      <option value="0.8">Slow</option><option value="0.4" selected>Normal</option><option value="0">Instant</option>
+    </select></label>
+  <label>Harnesses to compare <span class="checks" id="harnesses"></span></label>
+  <button id="run">Run crash scenario</button>
+</div>
+<div id="cardbox" style="display:none; padding:10px 24px; border-bottom:1px solid var(--line);">
+  <div class="sub">Describe your own agent as JSON (data only, no code). Steps with a store and payload are crash targets.
+    <a href="#" id="loadexample" style="color:var(--info)">Load an example</a></div>
+  <textarea id="card" spellcheck="false" style="width:100%;height:220px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:12px/1.4 ui-monospace,Consolas,monospace"></textarea>
+</div>
+<div id="builder" style="padding:12px 24px; border-bottom:1px solid var(--line); display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:18px;">
+  <div>
+    <h3 style="margin:0 0 6px">Build your harness (safety switches)</h3>
+    <div id="switches"></div>
+    <label class="checks" style="margin-top:6px"><input type="checkbox" id="include-custom"> Include my harness in the comparison</label>
+  </div>
+  <div>
+    <h3 style="margin:0 0 6px">Or let the lab find the simplest safe harness</h3>
+    <div id="reqs"></div>
+    <button id="tune" style="margin-top:8px">Find simplest safe harness</button>
+    <button id="usechosen" style="margin-top:8px; display:none; background:var(--ok)">Use it in my harness</button>
+  </div>
+  <div id="tuneout" style="grid-column:1/-1"></div>
+</div>
+<div id="hint">Pick a scenario and press Run. The runner is hard-killed at the boundary, restarted, and the final database is compared to a no-crash reference.</div>
+
+<main id="panels"></main>
+</div>
+
+<div id="tab-run" style="display:none">
+  <div class="controls">
+    <label>Agent <select id="r-agent"></select></label>
+    <span id="r-inputs" style="display:flex; gap:14px; flex-wrap:wrap"></span>
+    <label>Harness <select id="r-harness"></select></label>
+    <span id="r-switches" class="checks" style="display:none"></span>
+    <label>Speed
+      <select id="r-delay"><option value="0.8">Slow</option><option value="0.4" selected>Normal</option><option value="0">Instant</option></select></label>
+    <button id="r-run">Run agent</button>
+  </div>
+  <div id="r-hint" style="padding:10px 24px; color:var(--mute); font-size:13px; white-space:pre-wrap">Run the agent for real with your own inputs. The harness records what happened so an interrupted run can be resumed safely.</div>
+  <main id="runpanel" style="grid-template-columns:1fr"></main>
+  <div style="padding:0 24px 32px">
+    <h3>Run history <small style="text-transform:none; letter-spacing:0">(click a run to inspect it)</small></h3>
+    <div id="history"></div>
+  </div>
+</div>
+
+<div id="tab-agents" style="display:none; padding:14px 24px 32px">
+  <h3>Your agents</h3>
+  <div id="agentlist"></div>
+  <h3 style="margin-top:22px">Create or edit an agent</h3>
+  <div class="sub">Build the agent with the form (left), or edit the card JSON directly (right, advanced). Saved agents appear in every tab.
+    <a href="#" id="bnew" style="color:var(--info)">Start a new agent</a> ·
+    <a href="#" id="loadexample2" style="color:var(--info)">Load an example</a></div>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(430px,1fr)); gap:18px">
+    <div id="bform"></div>
+    <div>
+      <div class="sub">Card JSON (it updates as you use the form) ·
+        <a href="#" id="bapply" style="color:var(--info)">Apply JSON to the form</a></div>
+      <textarea id="card2" spellcheck="false" style="width:100%;height:360px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:12px/1.4 ui-monospace,Consolas,monospace"></textarea>
+      <div id="cardcheck" class="msg"></div>
+      <div style="margin-top:6px"><button id="savecard">Save agent</button>
+        <label class="checks" style="display:inline-flex; margin-left:12px"><input type="checkbox" id="overwrite"> Overwrite if it exists</label></div>
+      <div id="cardmsg" class="msg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const BOUNDARY_TEXT = {
+  A: "before the effect transaction", B: "after the effect committed, before the runner recorded it",
+  C: "after the checkpoint", D: "inside the effect transaction (uncommitted)",
+  E: "after the agent decided what to do, before the decision was journaled or acted on" };
+let META = { agents: [], harnesses: [], example_card: "" };
+const MODE_INFO = {};   // label -> [title, description], filled from /api/meta
+let panels = {}, timer = null, job = null, since = 0;
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+function buildPanel(mode, container) {
+  const root = el("section", "panel");
+  const info = MODE_INFO[mode] || [mode, ""];
+  root.append(el("h2", "", info[0]), el("div", "sub", info[1]));
+  const banner = el("div", "banner", "Waiting to start…");
+  const chips = el("div", "chips");
+  const eff = el("div"), log = el("div", "log");
+  root.append(banner, el("h3", "", "Steps"), chips, el("h3", "", "Side effects in the database"), eff, el("h3", "", "Event log"), log);
+  (container || $("panels")).append(root);
+  return { mode, banner, chips, eff, log, actions: {}, runId: null, done: false };
+}
+
+function setBanner(p, cls, text) { p.banner.className = "banner " + cls; p.banner.textContent = text; }
+function logLine(p, cls, text) { const d = el("div", cls, text); p.log.append(d); p.log.scrollTop = p.log.scrollHeight; }
+
+function renderChips(p) {
+  p.chips.replaceChildren();
+  Object.keys(p.actions).sort().forEach(a => {
+    const s = p.actions[a];
+    const label = s.commits > 1 ? "DUP" : s.state;
+    const c = el("span", "chip " + label, a);
+    c.append(el("small", "", s.commits > 1 ? `committed ×${s.commits}` : s.state));
+    p.chips.append(c);
+  });
+}
+
+function handle(ev, set = panels) {
+  const p = set[ev.mode]; if (!p) return;
+  const act = ev.action;
+  const slot = a => (p.actions[a] = p.actions[a] || { state: "…", commits: 0 });
+  switch (ev.event) {
+    case "harness_spawn": p.runId = ev.run_id; setBanner(p, "", `Running; will be killed at boundary ${ev.boundary} of step ${ev.step}`); logLine(p, "", "harness: started runner"); break;
+    case "step_state": slot(act).state = ev.state; logLine(p, "", `${act}  → ${ev.state}`); break;
+    case "effect_committed": { const s = slot(act); s.commits++; if (s.state !== "COMPLETED") s.state = "COMMITTED"; logLine(p, "", `${act}  effect committed` + (s.commits > 1 ? "  (REPEATED)" : "")); break; }
+    case "harness_crash_reached": setBanner(p, "kill", `Runner frozen at the boundary (${act}); about to be killed`); logLine(p, "kill", `harness: boundary reached at ${act}`); break;
+    case "harness_killed": setBanner(p, "kill", `Runner KILLED (exit code ${ev.exit_code}). Process gone, no cleanup.`); logLine(p, "kill", `harness: SIGKILL, exit ${ev.exit_code}`); break;
+    case "harness_restart": setBanner(p, "rec", `Restarted (attempt ${ev.attempt}); recovering…`); logLine(p, "rec", "harness: restarting runner"); break;
+    case "runner_start": logLine(p, "", "runner: start"); break;
+    case "reconciled": logLine(p, "rec", `${act}: ${ev.outcome === "receipt_found_mark_completed" ? "receipt found, effect already happened → mark COMPLETED, do NOT repeat" : "no receipt, effect never committed → safe to execute"}`); break;
+    case "run_done": {
+      p.done = true; const ok = ev.exit_code === 0;
+      setBanner(p, ok ? "good" : "bad", ok ? "Run finished successfully." : `Run failed (exit code ${ev.exit_code}).`);
+      logLine(p, ok ? "ok" : "kill", `run finished, exit ${ev.exit_code}`); break; }
+    case "runner_done": logLine(p, "ok", "runner: finished"); break;
+    case "runner_failed": logLine(p, "kill", "runner failed: " + ev.error); break;
+    case "error": setBanner(p, "bad", "Error: " + ev.error); logLine(p, "kill", ev.error); break;
+    case "harness_verdict": {
+      p.done = true;
+      const ok = ev.resume_success;
+      setBanner(p, ok ? "good" : "bad",
+        ok ? "RECOVERED: final state equals the no-crash reference, no duplicate effects."
+           : `FAILED: ${ev.duplicate_effects} duplicate effect(s)` + (ev.missing_effects ? `, ${ev.missing_effects} missing` : "") + (ev.matches_reference ? "" : "; final state differs from the no-crash reference."));
+      logLine(p, ok ? "ok" : "kill", `verdict: resume_success=${ev.resume_success}, duplicates=${ev.duplicate_effects}, matches_reference=${ev.matches_reference}`);
+      break; }
+  }
+  renderChips(p);
+}
+
+async function refreshSnapshot(p) {
+  if (!p.runId) return;
+  const s = await (await fetch("/api/snapshot?run_id=" + encodeURIComponent(p.runId))).json();
+  if (s.error) return;
+  // durable: trust the journal for step state
+  s.steps.forEach(st => { const a = (p.actions[st.action] = p.actions[st.action] || { state: "…", commits: 0 }); a.state = st.state; });
+  const counts = {}; s.effects.forEach(e => counts[e.table + e.action] = (counts[e.table + e.action] || 0) + 1);
+  p.eff.replaceChildren();
+  if (!s.effects.length) { p.eff.append(el("div", "empty", "(no effects yet)")); }
+  else {
+    const t = el("table");
+    s.effects.forEach(e => {
+      const tr = el("tr", counts[e.table + e.action] > 1 ? "dup" : "");
+      tr.append(el("td", "", e.table), el("td", "", e.action), el("td", "", JSON.stringify(e.payload)));
+      if (counts[e.table + e.action] > 1) tr.append(el("td", "", "DUPLICATE"));
+      t.append(tr);
+    });
+    p.eff.append(t);
+  }
+  renderChips(p);
+}
+
+async function poll() {
+  const r = await (await fetch(`/api/events?job=${job}&since=${since}`)).json();
+  if (r.error && !r.events) { $("hint").textContent = "Error: " + r.error; }
+  r.events.forEach(ev => { handle(ev); since = ev.i + 1; });
+  await Promise.all(Object.values(panels).map(refreshSnapshot));
+  if (r.done && Object.values(panels).every(p => p.done || r.error)) {
+    clearInterval(timer); $("run").disabled = false;
+    if (r.error) $("hint").textContent = "Run failed: " + r.error;
+  }
+}
+
+function fillSteps() {
+  const a = META.agents.find(x => x.id === $("agent").value);
+  const sel = $("step"); sel.replaceChildren();
+  const steps = a ? a.steps : [{ n: 1, label: "step 1" }, { n: 3, label: "step 3" }, { n: 4, label: "step 4" }, { n: 5, label: "step 5" }];
+  steps.forEach((st, i) => { const o = el("option", "", `${st.n}: ${st.label}`); o.value = st.n; if (i === 2) o.selected = true; sel.append(o); });
+  $("cardbox").style.display = $("agent").value === "custom" ? "block" : "none";
+}
+
+async function init() {
+  META = await (await fetch("/api/meta")).json();
+  populateAgents();
+  META.harnesses.forEach(h => {
+    MODE_INFO[h.label] = [h.label, h.description];
+    const l = el("label", "checks"); const c = document.createElement("input"); c.type = "checkbox"; c.value = h.label; c.title = h.description;
+    c.checked = h.label === "naive" || h.label === "durable"; l.append(c, " " + h.label); $("harnesses").append(l);
+  });
+  $("agent").onchange = fillSteps; fillSteps(); renderBuilder(); initRunHarnessSelect(); renderBuilder2Init();
+  $("loadexample").onclick = e => { e.preventDefault(); $("card").value = META.example_card; };
+}
+
+$("run").onclick = async () => {
+  const harnesses = [...document.querySelectorAll("#harnesses input:checked")].map(c => c.value);
+  const useCustom = $("include-custom").checked, cfg = customConfig();
+  const on = META.switches.filter(sw => cfg[sw.key]).map(sw => sw.key);
+  const customLabel = "custom: " + (on.length ? on.join("+") : "no-protection");
+  if (!harnesses.length && !useCustom) { $("hint").textContent = "Select at least one harness."; return; }
+  const agent = $("agent").value; let card = null;
+  if (agent === "custom") {
+    try { card = JSON.parse($("card").value); } catch (e) { $("hint").textContent = "Your card is not valid JSON: " + e.message; return; }
+  }
+  clearInterval(timer); $("panels").replaceChildren(); panels = {}; since = 0;
+  const b = $("boundary").value;
+  $("hint").textContent = `Crash boundary ${b}: ${BOUNDARY_TEXT[b]}. Watch what each harness does after the kill.`;
+  const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent, card, seed: +$("seed").value, boundary: b, step: +$("step").value, harnesses, harness_config: useCustom ? cfg : null, delay: +$("delay").value }) });
+  const data = await res.json();
+  if (!res.ok) { $("hint").textContent = "Error: " + data.error; return; }
+  harnesses.forEach(m => panels[m] = buildPanel(m));
+  if (useCustom) { MODE_INFO[customLabel] = [customLabel, "Your harness: " + (on.join(", ") || "no safety switches on")]; panels[customLabel] = buildPanel(customLabel); }
+  $("run").disabled = true;
+  job = data.job; timer = setInterval(poll, 250);
+};
+
+// ---------------------------------------------------------------- harness builder + tuner
+let tuneTimer = null, lastChosen = null;
+function renderBuilder() {
+  META.switches.forEach(sw => {
+    const l = el("label", "checks"); l.style.display = "block"; l.title = sw.description;
+    const c = document.createElement("input"); c.type = "checkbox"; c.id = "sw-" + sw.key;
+    l.append(c, " " + sw.key + " "); l.append(el("small", "", "— " + sw.description)); l.lastChild.style.color = "var(--mute)";
+    $("switches").append(l);
+  });
+  META.requirements.forEach((r, i) => {
+    const l = el("label", "checks"); l.style.display = "block";
+    const c = document.createElement("input"); c.type = "checkbox"; c.value = r.key; c.checked = r.key === "same_final_state";
+    l.append(c, " " + r.description); $("reqs").append(l);
+  });
+}
+function customConfig() { const o = {}; META.switches.forEach(sw => o[sw.key] = $("sw-" + sw.key).checked ? 1 : 0); return o; }
+
+async function tuneStep(since) {
+  const r = await (await fetch(`/api/events?job=${tuneJob}&since=${since}`)).json();
+  const out = $("tuneout");
+  r.events.forEach(ev => {
+    since = ev.i + 1;
+    if (ev.event === "tune_start") { out.replaceChildren(el("div", "sub", `Testing ${ev.trials_per_candidate} crash scenarios per candidate (every boundary × every effect step × each path the agent can take)…`)); }
+    else if (ev.event === "tune_candidate_start") { out.append(el("div", "", `Trying: ${ev.label} …`)); }
+    else if (ev.event === "tune_candidate_done") { out.lastChild.textContent = `${ev.passed ? "✔ PASS" : "✘ fail"}  ${ev.label}  (${ev.trials_run} trial${ev.trials_run === 1 ? "" : "s"})`; out.lastChild.style.color = ev.passed ? "var(--ok)" : "var(--bad)"; }
+    else if (ev.event === "tune_done") {
+      const pre = el("pre", "log", ev.explanation); pre.style.height = "auto"; pre.style.whiteSpace = "pre-wrap"; out.append(pre);
+      lastChosen = ev.chosen; $("usechosen").style.display = ev.chosen ? "inline-block" : "none";
+    } else if (ev.event === "error") { out.append(el("div", "", "Error: " + ev.error)); }
+  });
+  if (!r.done) { tuneTimer = setTimeout(() => tuneStep(since), 400); } else { $("tune").disabled = false; }
+}
+let tuneJob = null;
+$("tune").onclick = async () => {
+  const agent = $("agent").value; let card = null;
+  if (agent === "custom") { try { card = JSON.parse($("card").value); } catch (e) { $("hint").textContent = "Your card is not valid JSON: " + e.message; return; } }
+  const requirements = [...document.querySelectorAll("#reqs input:checked")].map(c => c.value);
+  clearTimeout(tuneTimer); $("tuneout").replaceChildren(el("div", "sub", "Starting…")); $("usechosen").style.display = "none";
+  const res = await fetch("/api/tune", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent, card, requirements }) });
+  const data = await res.json();
+  if (!res.ok) { $("tuneout").textContent = "Error: " + data.error; return; }
+  $("tune").disabled = true; tuneJob = data.job; tuneStep(0);
+};
+$("usechosen").onclick = () => {
+  if (!lastChosen) return;
+  META.switches.forEach(sw => $("sw-" + sw.key).checked = !!lastChosen.options[sw.key]);
+  $("include-custom").checked = true; $("hint").textContent = "Your harness is set to the lab's choice and will be included in the next run.";
+};
+
+// ------------------------------------------------------------------ tabs
+function showTab(name) {
+  ["test", "run", "agents"].forEach(t => { $("tab-" + t).style.display = t === name ? "block" : "none"; });
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  if (name === "run") loadHistory();
+  if (name === "agents") renderAgentList();
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ------------------------------------------------------- agent selects / library
+function populateAgents() {
+  const keep = { agent: $("agent").value, r: $("r-agent").value };
+  $("agent").replaceChildren(); $("r-agent").replaceChildren();
+  META.agents.forEach(a => {
+    [$("agent"), $("r-agent")].forEach(sel => { const o = el("option", "", `${a.name} (${a.source})`); o.value = a.id; o.title = a.description; sel.append(o); });
+  });
+  const custom = el("option", "", "Custom agent card…"); custom.value = "custom"; $("agent").append(custom);
+  if ([...$("agent").options].some(o => o.value === keep.agent)) $("agent").value = keep.agent;
+  if ([...$("r-agent").options].some(o => o.value === keep.r)) $("r-agent").value = keep.r;
+}
+async function refreshAgents() {
+  META = await (await fetch("/api/meta")).json();
+  populateAgents(); fillSteps(); fillRunInputs(); renderAgentList();
+}
+function renderAgentList() {
+  const box = $("agentlist"); box.replaceChildren();
+  META.agents.forEach(a => {
+    const row = el("div", "row"); const info = el("div", "grow");
+    info.append(el("b", "", a.name), el("small", "", `${a.source} · ${a.description}`)); row.append(info);
+    const test = el("button", "btn2", "Test"); test.onclick = () => { $("agent").value = a.id; fillSteps(); showTab("test"); };
+    const run = el("button", "btn2", "Run"); run.onclick = () => { $("r-agent").value = a.id; fillRunInputs(); showTab("run"); };
+    row.append(test, run);
+    if (a.source === "agent card") {
+      const edit = el("button", "btn2", "Edit"); edit.onclick = async () => {
+        const r = await (await fetch("/api/agents/get?id=" + encodeURIComponent(a.id))).json();
+        $("card2").value = JSON.stringify(r.card, null, 2); applyJsonToForm(); $("overwrite").checked = true; $("cardmsg").textContent = `Editing '${a.name}'. Save to update it.`; };
+      const del = el("button", "btn2", "Delete"); del.style.color = "var(--bad)"; del.onclick = async () => {
+        if (!confirm(`Delete agent '${a.name}'? This removes its card file.`)) return;
+        const r = await fetch("/api/agents/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: a.id }) });
+        if (!r.ok) { $("cardmsg").textContent = "Error: " + (await r.json()).error; return; }
+        await refreshAgents(); };
+      row.append(edit, del);
+    }
+    box.append(row);
+  });
+}
+$("savecard").onclick = async () => {
+  let card; try { card = JSON.parse($("card2").value); } catch (e) { $("cardmsg").textContent = "Not valid JSON: " + e.message; return; }
+  const r = await fetch("/api/agents/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ card, overwrite: $("overwrite").checked }) });
+  const d = await r.json();
+  if (!r.ok) { $("cardmsg").textContent = "Could not save:\n" + d.error; return; }
+  $("cardmsg").textContent = `Saved as ${d.id}. It now appears in the Crash test and Run tabs.`; await refreshAgents();
+};
+$("loadexample2").onclick = e => { e.preventDefault(); $("card2").value = META.example_card; applyJsonToForm(); };
+
+// ------------------------------------------------------------------ run tab
+let runPanels = {}, runTimer = null, runJob = null, runSince = 0;
+function fillRunInputs() {
+  const a = META.agents.find(x => x.id === $("r-agent").value); const box = $("r-inputs"); box.replaceChildren();
+  Object.entries((a && a.task_fields) || {}).forEach(([name, f]) => {
+    const l = el("label", "", name); let inp;
+    if (f.kind === "text") { inp = document.createElement("input"); inp.type = "text"; inp.style.width = "360px"; inp.placeholder = "type your request";
+      inp.setAttribute("list", "dl-" + name); const dl = document.createElement("datalist"); dl.id = "dl-" + name;
+      (f.suggestions || []).forEach(v => { const o = document.createElement("option"); o.value = v; dl.append(o); }); l.append(dl); }
+    else if (f.kind === "choice") { inp = document.createElement("select"); f.options.forEach(o => { const op = el("option", "", String(o)); op.value = o; inp.append(op); }); }
+    else { inp = document.createElement("input"); inp.type = "number"; inp.min = 0; inp.style.width = "110px"; inp.placeholder = "default"; inp.setAttribute("list", "dl-" + name);
+      const dl = document.createElement("datalist"); dl.id = "dl-" + name; (f.suggestions || []).forEach(v => { const o = document.createElement("option"); o.value = v; dl.append(o); }); l.append(dl); }
+    inp.dataset.field = name; inp.className = "r-input"; l.append(inp); box.append(l);
+  });
+}
+function initRunHarnessSelect() {
+  META.harnesses.forEach(h => { const o = el("option", "", h.label); o.value = h.label; o.title = h.description; $("r-harness").append(o); });
+  const c = el("option", "", "Build from switches…"); c.value = "__switches__"; $("r-harness").append(c);
+  $("r-harness").value = "durable";
+  META.switches.forEach(sw => { const l = el("label", "checks", ""); const c2 = document.createElement("input"); c2.type = "checkbox"; c2.id = "rs-" + sw.key; c2.title = sw.description; l.append(c2, " " + sw.key); $("r-switches").append(l); });
+  $("r-harness").onchange = () => { $("r-switches").style.display = $("r-harness").value === "__switches__" ? "flex" : "none"; };
+  $("r-agent").onchange = fillRunInputs; fillRunInputs();
+}
+async function pollRun() {
+  const r = await (await fetch(`/api/events?job=${runJob}&since=${runSince}`)).json();
+  r.events.forEach(ev => { handle(ev, runPanels); runSince = ev.i + 1; });
+  const p = runPanels.run; if (p) await refreshSnapshot(p);
+  if (r.done) { clearInterval(runTimer); $("r-run").disabled = false; loadHistory(); }
+}
+$("r-run").onclick = async () => {
+  const inputs = {}; document.querySelectorAll(".r-input").forEach(i => { if (i.value !== "") inputs[i.dataset.field] = i.value; });
+  const sel = $("r-harness").value, body = { agent: $("r-agent").value, inputs, delay: +$("r-delay").value };
+  if (sel === "__switches__") { body.harness_config = {}; META.switches.forEach(sw => body.harness_config[sw.key] = $("rs-" + sw.key).checked ? 1 : 0); } else { body.harness = sel; }
+  clearInterval(runTimer); $("runpanel").replaceChildren(); runPanels = {}; runSince = 0;
+  const res = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await res.json();
+  if (!res.ok) { $("r-hint").textContent = "Error: " + d.error; return; }
+  $("r-hint").textContent = `Running ${d.run_id}…`;
+  MODE_INFO.run = ["Run " + d.run_id, "Real run with your inputs: " + JSON.stringify(inputs)];
+  runPanels.run = buildPanel("run", $("runpanel")); runPanels.run.runId = d.run_id;
+  $("r-run").disabled = true; runJob = d.job; runTimer = setInterval(pollRun, 250);
+};
+async function loadHistory() {
+  const r = await (await fetch("/api/history")).json(); const box = $("history"); box.replaceChildren();
+  if (!r.runs.length) { box.append(el("div", "empty", "No runs yet.")); return; }
+  const t = el("table");
+  r.runs.forEach(x => {
+    const tr = el("tr", "click");
+    tr.append(el("td", "", x.created_at.replace("T", " ")), el("td", "", x.agent), el("td", "", x.harness), el("td", "", JSON.stringify(x.task || {})), el("td", "", x.status));
+    tr.onclick = async () => {
+      $("runpanel").replaceChildren(); runPanels = {}; MODE_INFO.run = ["Past run " + x.run_id, `${x.agent} · ${x.harness} · inputs ${JSON.stringify(x.task || {})}`];
+      const p = buildPanel("run", $("runpanel")); runPanels.run = p; p.runId = x.run_id; p.done = true;
+      setBanner(p, x.status === "COMPLETED" ? "good" : "bad", `Status: ${x.status}`); await refreshSnapshot(p); window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    t.append(tr);
+  });
+  box.append(t);
+}
+
+// ------------------------------------------------------ agent builder (form)
+const STORE_LABELS = { cases: "cases (records)", outbox: "outbox (messages)", credit_ledger: "credit ledger (money)" };
+const OP_LABELS = { "<=": "is at most", "<": "is less than", ">=": "is at least", ">": "is more than", "==": "equals", "!=": "does not equal" };
+const blankEffect = () => ({ kind: "effect", tool: "", store: "cases", payload: [] });
+const blankRead = () => ({ kind: "read", tool: "", store: "cases", match: [], fields: "" });
+const blankBranch = () => ({ kind: "branch", when: { step: 1, field: "", op: "<=", value: "" }, then: blankEffect(), else: blankEffect() });
+const starterModel = () => ({ name: "my_agent", description: "", task: [], steps: [
+  { kind: "effect", tool: "first_step", store: "cases", payload: [{ k: "kind", v: "example" }] },
+  { kind: "effect", tool: "second_step", store: "outbox", payload: [{ k: "to", v: "someone" }] }] });
+let BM = starterModel(), validateTimer = null;
+
+const parseVal = x => { x = String(x).trim(); return /^-?\d+(\.\d+)?$/.test(x) ? Number(x) : x; };
+const splitList = x => String(x).split(",").map(v => v.trim()).filter(v => v !== "");
+
+function effectObj(e) { const o = { tool: e.tool.trim(), store: e.store, payload: {} }; e.payload.forEach(p => { if (p.k.trim()) o.payload[p.k.trim()] = parseVal(p.v); }); return o; }
+function modelToCard(m) {
+  const card = { name: m.name.trim(), description: m.description.trim(), task: {}, steps: [] };
+  m.task.forEach(t => { if (t.name.trim()) card.task[t.name.trim()] = splitList(t.values).map(parseVal); });
+  m.steps.forEach(s => {
+    if (s.kind === "effect") card.steps.push(effectObj(s));
+    else if (s.kind === "read") { const match = {}; s.match.forEach(p => { if (p.k.trim()) match[p.k.trim()] = parseVal(p.v); });
+      card.steps.push({ tool: s.tool.trim(), read: { store: s.store, match, fields: splitList(s.fields) } }); }
+    else card.steps.push({ choose: { when: { step: +s.when.step, field: s.when.field, op: s.when.op, value: parseVal(s.when.value) }, then: effectObj(s.then), else: effectObj(s.else) } });
+  });
+  return card;
+}
+const effectModel = o => ({ kind: "effect", tool: o.tool || "", store: o.store || "cases", payload: Object.entries(o.payload || {}).map(([k, v]) => ({ k, v: String(v) })) });
+function cardToModel(c) {
+  const m = { name: c.name || "", description: c.description || "", task: [], steps: [] };
+  Object.entries(c.task || {}).forEach(([k, vals]) => m.task.push({ name: k, values: (vals || []).join(", ") }));
+  (c.steps || []).forEach(s => {
+    if (s.choose) m.steps.push({ kind: "branch", when: { step: s.choose.when.step, field: s.choose.when.field, op: s.choose.when.op, value: String(s.choose.when.value) }, then: effectModel(s.choose.then), else: effectModel(s.choose.else) });
+    else if (s.read) m.steps.push({ kind: "read", tool: s.tool || "", store: s.read.store, match: Object.entries(s.read.match || {}).map(([k, v]) => ({ k, v: String(v) })), fields: (s.read.fields || []).join(", ") });
+    else m.steps.push(effectModel(s));
+  });
+  return m;
+}
+
+function stepFields(m, j) {
+  const s = m.steps[j]; if (!s) return [];
+  if (s.kind === "effect") return [...s.payload.map(p => p.k.trim()).filter(Boolean), "tool"];
+  if (s.kind === "read") return [...splitList(s.fields), "tool"];
+  const b = s.else.payload.map(p => p.k.trim());
+  return [...s.then.payload.map(p => p.k.trim()).filter(k => k && b.includes(k)), "tool"];
+}
+function refsFor(m, i) {
+  const out = []; m.task.forEach(t => { if (t.name.trim()) out.push("$task." + t.name.trim()); });
+  for (let j = 0; j < i; j++) stepFields(m, j).forEach(f => out.push(`$step${j + 1}.${f}`));
+  return out;
+}
+
+function changed() { refreshDerived(); syncCard(); }
+function textInput(value, placeholder, onInput, flex) {
+  const i = document.createElement("input"); i.type = "text"; i.value = value; i.placeholder = placeholder || "";
+  if (flex) i.style.flex = flex; i.oninput = () => { onInput(i.value); changed(); }; return i;
+}
+function selectInput(options, value, onChange) {
+  const s = document.createElement("select");
+  options.forEach(([v, label]) => { const o = el("option", "", label); o.value = v; s.append(o); });
+  s.value = value; s.onchange = () => { onChange(s.value); changed(); }; return s;
+}
+function refSelect(stepIdx, input, setter) {
+  const s = document.createElement("select"); s.className = "refsel"; s.dataset.step = stepIdx;
+  s.title = "Insert a reference to an input or to an earlier step's result";
+  s.onchange = () => { if (s.value) { input.value = s.value; setter(s.value); changed(); } s.value = ""; };
+  return s;
+}
+function pairRows(list, stepIdx, kPlaceholder, vPlaceholder, withRefs) {
+  const box = el("div");
+  list.forEach((p, i) => {
+    const row = el("div", "brow");
+    const k = textInput(p.k, kPlaceholder, v => p.k = v, "1"), v = textInput(p.v, vPlaceholder, x => p.v = x, "1.4");
+    row.append(k, v);
+    if (withRefs) row.append(refSelect(stepIdx, v, x => p.v = x));
+    const rm = el("button", "btn2", "×"); rm.title = "Remove"; rm.onclick = () => { list.splice(i, 1); renderAgentForm(); syncCard(); }; row.append(rm);
+    box.append(row);
+  });
+  return box;
+}
+function addButton(label, fn) { const b = el("button", "btn2", label); b.style.margin = "2px 0"; b.onclick = () => { fn(); renderAgentForm(); syncCard(); }; return b; }
+const storeOptions = () => Object.entries(STORE_LABELS);
+
+function effectEditor(e, stepIdx, title) {
+  const box = el("div", title ? "bsub" : "");
+  if (title) box.append(el("b", "", title));
+  const head = el("div", "brow");
+  head.append(textInput(e.tool, "tool name, e.g. issue_refund", v => e.tool = v, "1.2"), selectInput(storeOptions(), e.store, v => e.store = v));
+  box.append(head, el("div", "bhint", "Writes these fields to the store:"), pairRows(e.payload, stepIdx, "field", "value (type it, or ↳ use an input / earlier result)", true),
+    addButton("+ field", () => e.payload.push({ k: "", v: "" })));
+  return box;
+}
+
+function stepCard(s, i) {
+  const card = el("div", "bstep"), h = el("h4"), title = { effect: "Do something", read: "Look something up (read-only)", branch: "Branch: choose between two actions" }[s.kind];
+  h.append(el("span", "", `Step ${i + 1} · ${title}`));
+  const up = el("button", "btn2", "↑"), down = el("button", "btn2", "↓"), del = el("button", "btn2", "✕");
+  up.onclick = () => { if (i > 0) { [BM.steps[i - 1], BM.steps[i]] = [BM.steps[i], BM.steps[i - 1]]; renderAgentForm(); syncCard(); } };
+  down.onclick = () => { if (i < BM.steps.length - 1) { [BM.steps[i + 1], BM.steps[i]] = [BM.steps[i], BM.steps[i + 1]]; renderAgentForm(); syncCard(); } };
+  del.onclick = () => { BM.steps.splice(i, 1); renderAgentForm(); syncCard(); };
+  h.append(up, down, del); card.append(h);
+  if (s.kind === "effect") card.append(effectEditor(s, i, ""));
+  else if (s.kind === "read") {
+    const head = el("div", "brow");
+    head.append(textInput(s.tool, "tool name, e.g. inspect_ticket", v => s.tool = v, "1.2"), selectInput(storeOptions(), s.store, v => s.store = v));
+    card.append(head, el("div", "bhint", "Find the first record in the store whose fields match:"), pairRows(s.match, i, "field", "value", false),
+      addButton("+ match field", () => s.match.push({ k: "", v: "" })),
+      el("div", "bhint", "Then read these fields (comma separated):"), textInput(s.fields, "e.g. amount", v => s.fields = v));
+  } else {
+    const cond = el("div", "brow"), stepSel = document.createElement("select"), fieldSel = document.createElement("select");
+    stepSel.className = "condstep"; fieldSel.className = "condfield"; fieldSel.dataset.si = i;
+    for (let j = 0; j < i; j++) { const o = el("option", "", `step ${j + 1}`); o.value = j + 1; stepSel.append(o); }
+    stepSel.value = s.when.step; stepSel.onchange = () => { s.when.step = +stepSel.value; changed(); };
+    fieldSel.onchange = () => { s.when.field = fieldSel.value; syncCard(); };
+    cond.append(el("span", "", "If the result of"), stepSel, fieldSel,
+      selectInput(Object.entries(OP_LABELS), s.when.op, v => s.when.op = v), textInput(s.when.value, "value, e.g. 50", v => s.when.value = v, "0.6"));
+    card.append(cond, effectEditor(s.then, i, "Then do"), effectEditor(s.else, i, "Otherwise do"));
+    if (i === 0) card.append(el("div", "err", "A branch needs an earlier step to look at; put a step above it."));
+  }
+  return card;
+}
+
+function renderAgentForm() {
+  const f = $("bform"); f.replaceChildren();
+  const top = el("div", "bstep");
+  top.append(el("b", "", "About the agent"));
+  const r1 = el("div", "brow"); r1.append(textInput(BM.name, "name (lowercase, underscores), e.g. refund_bot", v => BM.name = v, "1"));
+  const r2 = el("div", "brow"); r2.append(textInput(BM.description, "what does it do?", v => BM.description = v, "1"));
+  top.append(r1, r2);
+  f.append(top);
+
+  const inputs = el("div", "bstep"); inputs.append(el("b", "", "Inputs (what a user can give it)"), el("div", "bhint", "Name each input and list example values separated by commas. Numbers become number fields in the Run tab."));
+  BM.task.forEach((t, i) => {
+    const row = el("div", "brow"); row.append(textInput(t.name, "name, e.g. amount", v => t.name = v, "1"), textInput(t.values, "values, e.g. 20, 35, 200", v => t.values = v, "1.6"));
+    const rm = el("button", "btn2", "×"); rm.onclick = () => { BM.task.splice(i, 1); renderAgentForm(); syncCard(); }; row.append(rm); inputs.append(row);
+  });
+  inputs.append(addButton("+ input", () => BM.task.push({ name: "", values: "" })));
+  f.append(inputs);
+
+  f.append(el("b", "", "Steps (run in order)"));
+  BM.steps.forEach((s, i) => f.append(stepCard(s, i)));
+  if (!BM.steps.length) f.append(el("div", "empty", "No steps yet. Add one below."));
+  const bar = el("div", "brow");
+  bar.append(addButton("+ Do something", () => BM.steps.push(blankEffect())), addButton("+ Look something up", () => BM.steps.push(blankRead())),
+    addButton("+ Branch", () => BM.steps.push(blankBranch())));
+  f.append(bar);
+  refreshDerived();
+}
+
+function refreshDerived() {
+  document.querySelectorAll(".refsel").forEach(sel => {
+    sel.replaceChildren(); const o0 = el("option", "", "↳ use…"); o0.value = ""; sel.append(o0);
+    refsFor(BM, +sel.dataset.step).forEach(r => { const o = el("option", "", r); o.value = r; sel.append(o); }); sel.value = "";
+  });
+  document.querySelectorAll(".condfield").forEach(sel => {
+    const s = BM.steps[+sel.dataset.si]; if (!s) return;
+    const opts = stepFields(BM, s.when.step - 1); sel.replaceChildren();
+    opts.forEach(f => { const o = el("option", "", f); o.value = f; sel.append(o); });
+    if (!opts.includes(s.when.field)) s.when.field = opts[0] || "";
+    sel.value = s.when.field;
+  });
+}
+
+function syncCard() { $("card2").value = JSON.stringify(modelToCard(BM), null, 2); scheduleValidate(); }
+function applyJsonToForm() {
+  let card; try { card = JSON.parse($("card2").value); } catch (e) { $("cardcheck").textContent = "Not valid JSON: " + e.message; $("cardcheck").className = "msg err"; return; }
+  if (!card || typeof card !== "object") return;
+  if (card.kind === "llm") {
+    $("cardcheck").textContent = "LLM agents are edited as JSON for now (the form builder supports scripted agents).";
+    $("cardcheck").className = "msg"; scheduleValidate(); return;
+  }
+  BM = cardToModel(card); renderAgentForm(); scheduleValidate();
+}
+function scheduleValidate() {
+  clearTimeout(validateTimer);
+  validateTimer = setTimeout(async () => {
+    const box = $("cardcheck"); let card;
+    try { card = JSON.parse($("card2").value); } catch (e) { box.textContent = "Not valid JSON: " + e.message; box.className = "msg err"; return; }
+    const r = await fetch("/api/agents/validate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ card }) });
+    const d = await r.json();
+    if (d.errors && d.errors.length) { box.textContent = "Not ready yet:\n- " + d.errors.join("\n- "); box.className = "msg err"; }
+    else { box.textContent = "✔ This agent card is valid."; box.className = "msg ok"; }
+  }, 350);
+}
+$("card2").addEventListener("input", scheduleValidate);
+$("bapply").onclick = e => { e.preventDefault(); applyJsonToForm(); };
+$("bnew").onclick = e => { e.preventDefault(); BM = starterModel(); renderAgentForm(); syncCard(); $("cardmsg").textContent = ""; $("overwrite").checked = false; };
+
+function renderBuilder2Init() { BM = starterModel(); renderAgentForm(); syncCard(); }
+init();
+</script>
+</body>
+</html>

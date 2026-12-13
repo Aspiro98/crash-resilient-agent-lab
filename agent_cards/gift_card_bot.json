@@ -1,0 +1,18 @@
+{
+  "name": "gift_card_bot",
+  "description": "Opens a request, then issues a gift card directly (small value) or asks for approval (large value), emails the customer and closes the request.",
+  "task": { "value": [10, 25, 150, 400] },
+  "steps": [
+    { "tool": "open_request", "store": "cases",
+      "payload": { "kind": "request", "value": "$task.value" } },
+    { "tool": "inspect_request",
+      "read": { "store": "cases", "match": { "kind": "request" }, "fields": ["value"] } },
+    { "choose": {
+        "when": { "step": 2, "field": "value", "op": "<=", "value": 50 },
+        "then": { "tool": "issue_gift_card", "store": "credit_ledger", "payload": { "value": "$step2.value" } },
+        "else": { "tool": "request_approval", "store": "outbox", "payload": { "to": "approver", "value": "$step2.value" } } } },
+    { "tool": "email_customer", "store": "outbox",
+      "payload": { "to": "customer", "path": "$step3.tool" } },
+    { "tool": "close_request", "store": "cases", "payload": { "kind": "closed" } }
+  ]
+}

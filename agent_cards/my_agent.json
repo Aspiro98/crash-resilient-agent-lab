@@ -1,0 +1,21 @@
+{
+  "name": "my_agent",
+  "description": "",
+  "task": {},
+  "steps": [
+    {
+      "tool": "first_step",
+      "store": "cases",
+      "payload": {
+        "kind": "example"
+      }
+    },
+    {
+      "tool": "second_step",
+      "store": "outbox",
+      "payload": {
+        "to": "someone"
+      }
+    }
+  ]
+}

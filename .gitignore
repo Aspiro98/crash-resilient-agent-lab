@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+.pytest_cache/
+*.pyc
+.claude/settings.local.json
+ui_server.log
+node_modules/
+package-lock.json

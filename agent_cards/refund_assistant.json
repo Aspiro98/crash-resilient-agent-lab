@@ -1,0 +1,30 @@
+{
+  "kind": "llm",
+  "name": "refund_assistant",
+  "description": "An LLM-style refund assistant (stub model: no API key, no cost). At step 3 the stub 'changes its mind' each time it is asked, like a real model can, so recovery has to reuse the journaled decision instead of asking again.",
+  "instructions": "You are a refund assistant. Open a ticket, look it up, then either refund the customer or ask for approval, tell the customer what is happening, and call finish when done. Only use the tools provided.",
+  "model": "stub:plan",
+  "stub_pick": "rotate",
+  "max_steps": 8,
+  "task": { "request": ["Refund order 1001 ($20) for Ada", "Customer Bo wants $35 back on order 1002"] },
+  "tools": [
+    { "tool": "open_ticket", "description": "Open a ticket for the request", "store": "cases",
+      "params": { "amount": "number" }, "fixed": { "kind": "ticket" } },
+    { "tool": "lookup_ticket", "description": "Read back the open ticket",
+      "read": { "store": "cases", "fields": ["amount"] }, "params": { "kind": "string" } },
+    { "tool": "issue_refund", "description": "Refund the customer directly", "store": "credit_ledger",
+      "params": { "amount": "number" } },
+    { "tool": "request_approval", "description": "Ask a human to approve the refund", "store": "outbox",
+      "params": { "amount": "number" }, "fixed": { "to": "approver" } },
+    { "tool": "notify_customer", "description": "Send the customer a message", "store": "outbox",
+      "params": { "message": "string" }, "fixed": { "to": "customer" } }
+  ],
+  "stub_plan": [
+    [ { "tool": "open_ticket", "args": { "amount": 20 } } ],
+    [ { "tool": "lookup_ticket", "args": { "kind": "ticket" } } ],
+    [ { "tool": "issue_refund", "args": { "amount": 20 } },
+      { "tool": "request_approval", "args": { "amount": 20 } } ],
+    [ { "tool": "notify_customer", "args": { "message": "Your request is being handled." } } ],
+    [ { "final": "All done." } ]
+  ]
+}

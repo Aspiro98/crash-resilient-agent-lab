@@ -1,0 +1,95 @@
+{
+ "version": 1,
+ "source_model": "stub:plan",
+ "samples_per_step": 2,
+ "task": {
+  "seed": 1,
+  "request": "Refund order 1001 ($20) for Ada"
+ },
+ "entries": [
+  {
+   "step": 1,
+   "history_key": "4f53cda18c2baa0c",
+   "samples": [
+    {
+     "tool": "open_ticket",
+     "args": {
+      "amount": 20
+     }
+    },
+    {
+     "tool": "open_ticket",
+     "args": {
+      "amount": 20
+     }
+    }
+   ]
+  },
+  {
+   "step": 2,
+   "history_key": "5ed2e30ecdeec17e",
+   "samples": [
+    {
+     "tool": "lookup_ticket",
+     "args": {
+      "kind": "ticket"
+     }
+    },
+    {
+     "tool": "lookup_ticket",
+     "args": {
+      "kind": "ticket"
+     }
+    }
+   ]
+  },
+  {
+   "step": 3,
+   "history_key": "749bd8bc87c085a6",
+   "samples": [
+    {
+     "tool": "issue_refund",
+     "args": {
+      "amount": 20
+     }
+    },
+    {
+     "tool": "request_approval",
+     "args": {
+      "amount": 20
+     }
+    }
+   ]
+  },
+  {
+   "step": 4,
+   "history_key": "5cedf6c9bd10fddf",
+   "samples": [
+    {
+     "tool": "notify_customer",
+     "args": {
+      "message": "Your request is being handled."
+     }
+    },
+    {
+     "tool": "notify_customer",
+     "args": {
+      "message": "Your request is being handled."
+     }
+    }
+   ]
+  },
+  {
+   "step": 5,
+   "history_key": "5cdc1a0a1cf27158",
+   "samples": [
+    {
+     "final": "All done."
+    },
+    {
+     "final": "All done."
+    }
+   ]
+  }
+ ]
+}
